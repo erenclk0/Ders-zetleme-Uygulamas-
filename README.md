@@ -1,2 +1,2 @@
-# Ders-Ozetleme-Uygulamasi-
+# Ders-Ozetleme-Uygulamasi
 Kendi kaynağını yükle özetle öğren
