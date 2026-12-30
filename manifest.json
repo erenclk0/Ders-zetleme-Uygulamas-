@@ -1,0 +1,26 @@
+{
+  "name": "Otomatik Ders Stüdyosu",
+  "short_name": "Ders Stüdyosu",
+  "description": "PDF, TXT veya MD ders kaynaklarını tarayıcıda özetleyen, animasyonlu SVG diyagramlar, kavram kartları ve quiz üreten çevrimdışı öğrenme uygulaması.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f8fafc",
+  "theme_color": "#0284c7",
+  "lang": "tr",
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

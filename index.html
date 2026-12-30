@@ -1,0 +1,1178 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0284c7" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="Ders Stüdyosu" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="apple-touch-icon" href="./icons/icon-192.png" />
+  <title>Otomatik Ders Stüdyosu — Kendi Kaynağını Yükle, Özetle &amp; Öğren</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <style>
+    body {
+      background: #f8fafc;
+      color: #0f172a;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, sans-serif;
+    }
+    .card {
+      background: #fff;
+      border: 1px solid #e2e8f0;
+      border-radius: 16px;
+      box-shadow: 0 4px 16px rgba(15, 23, 42, 0.04);
+    }
+    .topic-btn.active {
+      background: #0284c7;
+      color: #fff;
+      border-color: #0284c7;
+      box-shadow: 0 6px 14px rgba(2, 132, 199, 0.25);
+    }
+    .wire-active {
+      stroke: #10b981;
+      stroke-width: 3.5;
+      filter: drop-shadow(0 0 5px rgba(16, 185, 129, 0.55));
+    }
+    .wire-pulse {
+      stroke-dasharray: 10 8;
+      animation: flow 0.9s linear infinite;
+    }
+    @keyframes flow { to { stroke-dashoffset: -18; } }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .spin-slow { animation: spin 6s linear infinite; transform-box: fill-box; transform-origin: center; }
+    .spin-fast { animation: spin 1.6s linear infinite; transform-box: fill-box; transform-origin: center; }
+    .spin-orbit { animation: spin 5s linear infinite; transform-origin: 0 0; }
+    .fade-in { animation: fadeIn 0.28s ease; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
+    html, body { overflow-x: hidden; }
+    #drawCanvas { position: fixed; inset: 0; z-index: 40; pointer-events: none; }
+    #drawCanvas.drawing { pointer-events: auto; cursor: crosshair; touch-action: none; }
+    @media (max-width: 640px) {
+      .topic-btn, #prevStepBtn, #nextStepBtn, #autoPlayBtn, .q-opt, .fc-btn, #toggleDrawBtn, #showUploadBtn, #exportHtmlBtn, #installPwaBtn {
+        min-height: 40px;
+      }
+    }
+    .formula-pill {
+      display: inline-block;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      background: #0f172a;
+      color: #7dd3fc;
+      padding: 6px 11px;
+      border-radius: 10px;
+      font-size: 12px;
+      font-weight: 700;
+      word-break: break-word;
+    }
+    .drop-zone.dragover {
+      border-color: #0284c7;
+      background: #e0f2fe;
+    }
+  </style>
+</head>
+<body class="min-h-screen pb-24">
+  <canvas id="drawCanvas"></canvas>
+
+  <!-- Sticky Header (z-50 > drawCanvas z-40) -->
+  <header class="sticky top-0 z-50 bg-white/95 backdrop-blur border-b border-slate-200">
+    <div class="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div id="hdrBadge" class="w-10 h-10 rounded-xl bg-sky-600 text-white flex items-center justify-center font-extrabold text-sm shadow">DS</div>
+        <div>
+          <h1 id="hdrTitle" class="text-base sm:text-lg font-extrabold text-slate-900 leading-tight">Otomatik Ders Stüdyosu</h1>
+          <p id="hdrSub" class="text-[11px] text-slate-500">PDF, TXT veya MD yükle → Tarayıcıda otomatik özet, animasyonlu SVG &amp; quiz üret</p>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <button id="installPwaBtn" type="button" class="hidden px-3 py-1.5 rounded-lg text-xs font-extrabold border border-sky-300 bg-sky-50 text-sky-800 hover:bg-sky-100">📲 Telefona Yükle</button>
+        <button id="showUploadBtn" type="button" class="hidden px-3 py-1.5 rounded-lg text-xs font-bold border border-slate-300 bg-white text-slate-700 hover:bg-slate-50">📂 Yeni Kaynak</button>
+        <button id="exportHtmlBtn" type="button" class="hidden px-3 py-1.5 rounded-lg text-xs font-bold border border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100">⬇ HTML İndir</button>
+        <button id="toggleDrawBtn" type="button" class="px-3 py-1.5 rounded-lg text-xs font-bold border border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100">✏️ Çizim Aç</button>
+        <div id="drawToolbar" class="hidden flex flex-wrap items-center gap-1.5 bg-slate-100 px-2 py-1 rounded-lg border border-slate-200">
+          <button data-tool="pen" type="button" class="draw-tool px-2 py-1 rounded text-[11px] font-bold bg-sky-600 text-white">Kalem</button>
+          <button data-tool="hl" type="button" class="draw-tool px-2 py-1 rounded text-[11px] font-bold bg-white text-slate-700">Fosforlu</button>
+          <button data-tool="eraser" type="button" class="draw-tool px-2 py-1 rounded text-[11px] font-bold bg-white text-slate-700">Silgi</button>
+          <input id="drawColor" type="color" value="#ef4444" class="w-6 h-6 rounded cursor-pointer border-0 bg-transparent" />
+          <input id="drawSize" type="range" min="2" max="16" value="4" class="w-14" />
+          <button id="drawUndoBtn" type="button" class="px-2 py-1 rounded text-[11px] font-bold bg-white text-slate-700">↩</button>
+          <button id="drawClearBtn" type="button" class="px-2 py-1 rounded text-[11px] font-bold bg-rose-50 text-rose-700">Sil</button>
+        </div>
+      </div>
+    </div>
+    <div id="topicBar" class="hidden max-w-7xl mx-auto px-4 pb-2.5 flex gap-1.5 overflow-x-auto"></div>
+  </header>
+
+  <main class="max-w-7xl mx-auto px-4 pt-5 space-y-5">
+    <!-- UPLOAD / GENERATOR VIEW -->
+    <section id="uploadView" class="space-y-5 fade-in">
+      <div class="card p-6 sm:p-8 space-y-5">
+        <div class="flex flex-wrap items-start justify-between gap-4">
+          <div class="space-y-1 max-w-2xl">
+            <span class="text-[11px] font-extrabold uppercase tracking-wider text-sky-600">Her Ders İçin Uyarlanabilir • Tarayıcı İçi</span>
+            <h2 class="text-xl sm:text-2xl font-extrabold text-slate-900">Ders kaynağını yükle, uygulama otomatik özetlesin ve animasyonlu stüdyoya çevirsin</h2>
+            <p class="text-xs sm:text-sm text-slate-600">Tüm işlemler cihazında çalışır; verilerin dışarı gönderilmez. Başlıkları, tanımları, formülleri, madde listelerini ve sayısal örnekleri ayıklayarak modüllere, animasyonlu SVG diyagramlarına, kavram kartlarına ve etkileşimli quize dönüştürür.</p>
+          </div>
+          <button id="loadDemoBtn" type="button" class="px-4 py-2 rounded-xl text-xs font-extrabold bg-indigo-600 hover:bg-indigo-700 text-white shadow">✨ Örnek Ders ile Dene</button>
+        </div>
+
+        <div class="grid md:grid-cols-3 gap-3 text-xs">
+          <div>
+            <label class="font-bold text-slate-700">Ders Adı (isteğe bağlı)</label>
+            <input id="courseNameIn" type="text" placeholder="Örn: Veri Yapıları / Fizik 1 / Hukuk" class="mt-1 w-full px-3 py-2 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-sky-500" />
+          </div>
+          <div>
+            <label class="font-bold text-slate-700">Modül Sayısı Hedefi</label>
+            <select id="modCountIn" class="mt-1 w-full px-3 py-2 border border-slate-300 rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-sky-500">
+              <option value="auto" selected>Otomatik (Başlıklara göre)</option>
+              <option value="4">4 Modül</option>
+              <option value="6">6 Modül</option>
+              <option value="8">8 Modül</option>
+              <option value="10">10 Modül</option>
+            </select>
+          </div>
+          <div>
+            <label class="font-bold text-slate-700">Quiz Soru Sayısı</label>
+            <select id="quizCountIn" class="mt-1 w-full px-3 py-2 border border-slate-300 rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-sky-500">
+              <option value="8">8 Soru</option>
+              <option value="12" selected>12 Soru</option>
+              <option value="16">16 Soru</option>
+            </select>
+          </div>
+        </div>
+
+        <div id="dropZone" class="drop-zone border-2 border-dashed border-slate-300 rounded-2xl p-6 text-center bg-slate-50 transition cursor-pointer">
+          <input id="fileInput" type="file" multiple accept=".pdf,.txt,.md,.csv,.json" class="hidden" />
+          <div class="text-3xl mb-2">📄</div>
+          <div class="text-sm font-extrabold text-slate-800">PDF, TXT veya MD dosyalarını buraya sürükle ya da tıklayıp seç</div>
+          <div class="text-xs text-slate-500 mt-1">Birden fazla ders dosyasını aynı anda ekleyebilirsin (çok sayfalı PDF desteklenir)</div>
+          <div id="fileList" class="mt-3 flex flex-wrap justify-center gap-2 text-xs"></div>
+        </div>
+
+        <div class="space-y-2">
+          <label class="block text-xs font-extrabold text-slate-700">…ya da ders notunu doğrudan aşağıya yapıştır</label>
+          <textarea id="pasteInput" rows="7" placeholder="Bölüm başlıkları (örn: 1. Giriş, Hafta 2: ..., ## Konu) ve metinler/formüller içeren ders notunu buraya yapıştır..." class="w-full p-3 border border-slate-300 rounded-xl text-xs font-mono focus:outline-none focus:ring-2 focus:ring-sky-500"></textarea>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
+          <div id="statusText" class="text-xs text-slate-600 font-semibold">Hazır. Dosya ekle veya metin yapıştır.</div>
+          <div class="flex items-center gap-2">
+            <button id="clearAllBtn" type="button" class="px-3.5 py-2.5 rounded-xl text-xs font-bold border border-slate-300 bg-white text-slate-700 hover:bg-slate-50">Temizle</button>
+            <button id="buildBtn" type="button" class="px-5 py-2.5 rounded-xl text-xs sm:text-sm font-extrabold bg-sky-600 hover:bg-sky-700 text-white shadow">🚀 Stüdyoyu Oluştur</button>
+          </div>
+        </div>
+        <div id="progressWrap" class="hidden w-full bg-slate-200 rounded-full h-2 overflow-hidden">
+          <div id="progressBar" class="bg-sky-600 h-2 transition-all duration-300" style="width: 0%"></div>
+        </div>
+      </div>
+
+      <div class="grid sm:grid-cols-3 gap-3 text-xs">
+        <div class="card p-4 space-y-1">
+          <div class="font-extrabold text-sky-700">1. Akıllı Bölümleme</div>
+          <p class="text-slate-600">Bölüm, Hafta, Ünite, `1.1`, Markdown `#` başlıklarını veya sayfa geçişlerini yakalayıp otomatik modüller ve adımlar oluşturur.</p>
+        </div>
+        <div class="card p-4 space-y-1">
+          <div class="font-extrabold text-emerald-700">2. Formül &amp; Kavram Ayıklama</div>
+          <p class="text-slate-600">Denklem/birim satırlarını formül kutusuna alır; tanımlardan ters yüz edilebilir flashcard ve animasyonlu SVG akış diyagramları üretir.</p>
+        </div>
+        <div class="card p-4 space-y-1">
+          <div class="font-extrabold text-amber-700">3. Otomatik Quiz &amp; İndirme</div>
+          <p class="text-slate-600">Metinden otomatik boşluk/tanım soruları üretir; hazırladığın ders stüdyosunu tek dosyalı `.html` olarak kaydedebilirsin.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- STUDIO VIEW -->
+    <section id="studioView" class="hidden space-y-5">
+      <!-- Stats Strip -->
+      <div id="statsBar" class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs"></div>
+
+      <!-- Step Control Card -->
+      <section class="card p-4 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div id="modBadge" class="text-[11px] font-extrabold uppercase tracking-wider text-sky-600">Modül 1</div>
+            <h2 id="modTitle" class="text-lg sm:text-xl font-extrabold text-slate-900">Başlık</h2>
+          </div>
+          <div class="flex items-center gap-2">
+            <button id="prevStepBtn" type="button" class="px-3.5 py-2 rounded-lg text-xs font-bold border border-slate-300 bg-white hover:bg-slate-50">← Önceki</button>
+            <button id="nextStepBtn" type="button" class="px-4 py-2 rounded-lg text-xs font-bold bg-sky-600 hover:bg-sky-700 text-white shadow">Sonraki Adım →</button>
+            <button id="autoPlayBtn" type="button" class="px-3 py-2 rounded-lg text-xs font-bold border border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100">▶ Oynat</button>
+          </div>
+        </div>
+        <div id="stepPills" class="flex flex-wrap gap-1.5"></div>
+      </section>
+
+      <!-- Step Stage -->
+      <section class="grid lg:grid-cols-12 gap-4 items-start">
+        <div id="stepTextCard" class="lg:col-span-5 card p-5 space-y-3 fade-in"></div>
+        <div id="stepVisualCard" class="lg:col-span-7 card p-5 space-y-3 fade-in"></div>
+      </section>
+
+      <!-- Live Lab -->
+      <section class="card p-5 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+          <div>
+            <span class="text-[11px] font-extrabold uppercase tracking-wider text-emerald-600">Etkileşimli Laboratuvar</span>
+            <h3 id="labTitle" class="text-base font-extrabold text-slate-900">Kartlar &amp; Alıştırma</h3>
+          </div>
+          <div id="labHint" class="text-xs text-slate-500">Kartlara tıkla, ara veya kendini test et</div>
+        </div>
+        <div id="labBody"></div>
+      </section>
+    </section>
+  </main>
+
+  <script>
+    (function () {
+      if (window.pdfjsLib) {
+        pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+      }
+
+      const el = (id) => document.getElementById(id);
+
+      const DEMO_TEXT = `Bölüm 1: Algoritma ve Karmaşıklık
+Algoritma: Belirli bir problemi çözmek için tanımlanan sonlu ve sıralı işlem adımları kümesidir.
+Zaman Karmaşıklığı: Bir algoritmanın girdi boyutuna (n) bağlı olarak yaptığı temel işlem sayısını ifade eder.
+Big-O Gösterimi: Algoritmanın en kötü durum (worst-case) büyüme hızını üst sınırdan tanımlar.
+T(n) = O(n log n) genellikle verimli sıralama algoritmaları (Merge Sort, Quick Sort) için elde edilir.
+O(1) sabit zamanlı erişim demektir; örneğin dizi indeksine erişim.
+O(n^2) iç içe iki döngü içeren algoritmalarda (Bubble Sort) sıkça görülür.
+
+Bölüm 2: Yığın (Stack) ve Kuyruk (Queue)
+Yığın (Stack): LIFO (Son Giren İlk Çıkar) mantığıyla çalışan doğrusal veri yapısıdır.
+Push işlemi yığının tepesine eleman ekler; Pop işlemi tepedeki elemanı çıkarır.
+Kuyruk (Queue): FIFO (İlk Giren İlk Çıkar) prensibiyle çalışan veri yapısıdır.
+Enqueue işlemi arkadan ekleme, Dequeue işlemi önden çıkarma yapar.
+Yığın derinlik öncelikli aramada (DFS), kuyruk genişlik öncelikli aramada (BFS) kullanılır.
+Üst sınır kontrolü: top == capacity - 1 ise yığın doludur (Overflow).
+
+Bölüm 3: Ağaçlar ve İkili Arama Ağacı (BST)
+Ağaç (Tree): Kök (root) düğümden başlayarak alt düğümlere dallanan hiyerarşik veri yapısıdır.
+İkili Arama Ağacı (BST): Her düğümün sol alt ağacındaki değerler kendisinden küçük, sağ alt ağacındakiler büyüktür.
+Dengeli bir BST içinde arama karmaşıklığı O(log n) düzeyindedir.
+Inorder dolaşma (Sol - Kök - Sağ) BST düğümlerini sıralı olarak listeler.
+Preorder dolaşma (Kök - Sol - Sağ) ağacın kopyasını çıkarmak için idealdir.
+Postorder dolaşma (Sol - Sağ - Kök) düğümleri silmek için kullanılır.
+h = log2(n + 1) - 1 tam ikili ağacın yüksekliğini verir.
+
+Bölüm 4: Graf Teorisi ve En Kısa Yol
+Graf (Graph): Düğümler (V) ve bu düğümleri bağlayan kenarlardan (E) oluşan G = (V, E) yapısıdır.
+Yönsüz grafta kenarların yönü yoktur; yönlü grafta kenarlar ok şeklinde tek yönlüdür.
+Dijkstra Algoritması: Negatif ağırlıklı kenar içermeyen graflarda tek kaynaklı en kısa yolu bulur.
+BFS ağırlıksız graflarda en kısa yol (en az kenar) bulmayı garanti eder.
+Komşuluk Matrisi bellek karmaşıklığı O(V^2) olurken, Komşuluk Listesi O(V + E) yer kaplar.
+Minimum Kapsayan Ağaç (MST): Tüm düğümleri en düşük toplam ağırlıkla döngüsüz bağlar (Kruskal, Prim).`;
+
+      const STOPWORDS = new Set([
+        "ve","veya","ile","için","olan","olarak","bir","bu","şu","o","de","da","ki","mi","mı","mu","mü",
+        "en","çok","az","daha","gibi","kadar","ise","ama","fakat","ancak","çünkü","eğer","her","hiç","bazı",
+        "tüm","bütün","diğer","aynı","kendi","göre","sonra","önce","üzerinde","içinde","arasında","yüzünden",
+        "denir","denilen","ifade","eder","olur","yapılır","verir","kullanılır","bulunur","sağlar","demektir",
+        "buna","bunun","onun","şekilde","durumda","genellikle","örneğin","bölüm","hafta","ünite",
+        "sayfa","şekil","tablo","görsel","soru","örnek","çözüm","the","and","for","with","that","this","from"
+      ]);
+
+      // ==================== STATE ====================
+      let uploadedFiles = [];
+      let COURSE = null; // { title, badge, sub, modules: [...], quiz: [...], stats: {...} }
+      let modIdx = 0;
+      let stepIdx = 0;
+      let autoTimer = null;
+
+      // ==================== HELPERS ====================
+      function escapeHtml(s) {
+        return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+      }
+
+      function normalizeText(raw) {
+        return raw.replace(/\r/g, "").replace(/\t/g, " ").replace(/[ \u00A0]+/g, " ").replace(/\n{3,}/g, "\n\n").trim();
+      }
+
+      function makeBadge(title) {
+        const words = title.trim().split(/\s+/).filter(Boolean);
+        if (words.length >= 2) return (words[0][0] + words[1][0]).toUpperCase();
+        return (words[0] || "DS").slice(0, 2).toUpperCase();
+      }
+
+      function setStatus(msg, pct) {
+        el("statusText").textContent = msg;
+        if (typeof pct === "number") {
+          el("progressWrap").classList.remove("hidden");
+          el("progressBar").style.width = Math.max(0, Math.min(100, pct)) + "%";
+        }
+      }
+
+      function isHeadingLine(line) {
+        const t = line.trim();
+        if (!t || t.length < 3 || t.length > 90) return false;
+        if (/^#{1,3}\s+/.test(t)) return true;
+        if (/^(Bölüm|Bolum|Hafta|Ünite|Unite|Konu|Modül|Modul|Chapter|Section|Birim)\s*[\dIVX]+[\s.:—–-]*/i.test(t)) return true;
+        if (/^\d{1,2}(\.\d{1,2})?\s*[\.):—–-]\s*[A-ZÇĞİÖŞÜa-zçğıöşü]/.test(t) && !/[=;]/.test(t) && !/\b(mm|cm|mA|kV|Hz|Ω|Cal|sn|dk)\b/.test(t)) {
+          if (t.split(" ").length <= 10) return true;
+        }
+        if (t.length <= 55 && t === t.toLocaleUpperCase("tr-TR") && /[A-ZÇĞİÖŞÜ]{3,}/.test(t) && !/\d{3,}/.test(t)) return true;
+        return false;
+      }
+
+      function cleanHeading(line) {
+        return line.trim().replace(/^#{1,3}\s+/, "").replace(/\s*[:—–-]\s*$/, "").trim();
+      }
+
+      function isFormulaLine(s) {
+        const t = s.trim();
+        if (t.length < 5 || t.length > 120) return false;
+        const hasOp = /[=≈≤≥<>]/.test(t) && /[+\-*/^×÷()0-9Ωμ]/.test(t);
+        const hasBigO = /\bO\([^)]+\)/.test(t);
+        const hasUnitEq = /\b\d+([.,]\d+)?\s*(V|mV|kV|MV|A|mA|μA|kA|Ω|kΩ|MΩ|W|kW|J|Cal|kCal|Hz|kHz|MHz|N|C|μC|mAh|Ah|mm²|m|sn|dk|sa)\b.*=/.test(t);
+        return hasOp || hasBigO || hasUnitEq;
+      }
+
+      function extractDefinitions(text) {
+        const defs = [];
+        const seen = new Set();
+        const lines = text.split(/\n+/).flatMap(l => l.split(/(?<=[.!?])\s+/));
+        for (const raw of lines) {
+          const s = raw.trim();
+          if (s.length < 18 || s.length > 260) continue;
+          let term = "", desc = "";
+          const mColon = s.match(/^([A-ZÇĞİÖŞÜa-zçğıöşü0-9()\-/\s]{2,42}):\s+(.{12,})$/);
+          const mDenir = s.match(/^(.{12,180}?)\s+(denir|olarak adlandırılır|demektir)\.?$/i);
+          if (mColon && !/^(Örnek|Not|Uyarı|Soru|Sayfa|Adım|Kaynak)/i.test(mColon[1])) {
+            term = mColon[1].trim();
+            desc = mColon[2].trim();
+          } else if (mDenir) {
+            const words = mDenir[1].trim().split(/\s+/);
+            if (words.length >= 4) {
+              const tail = words.slice(-2).join(" ").replace(/[.,;:"'()]+/g, "");
+              if (tail.length >= 3 && tail.length <= 36) {
+                term = tail;
+                desc = s;
+              }
+            }
+          }
+          if (term && desc && !seen.has(term.toLowerCase())) {
+            seen.add(term.toLowerCase());
+            defs.push({ term, desc });
+          }
+        }
+        return defs;
+      }
+
+      function topKeywords(text, limit = 6) {
+        const freq = new Map();
+        const words = text.toLocaleLowerCase("tr-TR").replace(/[^a-zçğıöşü0-9\s-]/g, " ").split(/\s+/);
+        for (const w of words) {
+          if (w.length < 4 || /^\d+$/.test(w) || STOPWORDS.has(w)) continue;
+          freq.set(w, (freq.get(w) || 0) + 1);
+        }
+        return [...freq.entries()].sort((a, b) => b[1] - a[1]).slice(0, limit).map(([w]) => w);
+      }
+
+      function summarizeSentences(text, max = 5) {
+        const raw = text.replace(/\n+/g, " ").split(/(?<=[.!?])\s+/).map(s => s.trim()).filter(s => s.length >= 22 && s.length <= 280);
+        if (raw.length <= max) return raw;
+        const kw = new Set(topKeywords(text, 12));
+        const scored = raw.map((s, idx) => {
+          const tokens = s.toLocaleLowerCase("tr-TR").split(/\s+/);
+          let sc = 0;
+          tokens.forEach(t => { if (kw.has(t.replace(/[^a-zçğıöşü0-9]/g, ""))) sc += 2; });
+          if (/[=:]/.test(s)) sc += 2.5;
+          if (/\d/.test(s)) sc += 1.2;
+          if (idx === 0) sc += 2;
+          return { s, idx, sc };
+        });
+        return scored.sort((a, b) => b.sc - a.sc).slice(0, max).sort((a, b) => a.idx - b.idx).map(x => x.s);
+      }
+
+      function chunkArray(arr, n) {
+        if (!arr.length) return [];
+        const k = Math.max(1, Math.min(n, arr.length));
+        const out = [];
+        for (let i = 0; i < k; i++) {
+          const start = Math.floor((i * arr.length) / k);
+          const end = Math.floor(((i + 1) * arr.length) / k);
+          out.push(arr.slice(start, end));
+        }
+        return out;
+      }
+
+      function buildDynamicSvg(title, keywords, formulas, index) {
+        const shortTitle = escapeHtml(title.slice(0, 20));
+        const safeTitle = escapeHtml(title.slice(0, 38));
+        const kw = keywords.slice(0, 4);
+        while (kw.length < 3) kw.push("Kavram " + (kw.length + 1));
+        const mode = index % 3;
+
+        if (mode === 0) {
+          // Animated Flow Hub Diagram
+          return `
+            <div class="space-y-2">
+              <div class="text-xs font-extrabold text-slate-600 uppercase">Kavram Bağlantı Haritası</div>
+              <svg viewBox="0 0 560 190" class="w-full">
+                <rect x="18" y="68" width="150" height="54" rx="12" fill="#0284c7"/>
+                <text x="93" y="92" text-anchor="middle" fill="#fff" font-size="11.5" font-weight="800">${shortTitle}</text>
+                <text x="93" y="109" text-anchor="middle" fill="#e0f2fe" font-size="9.5">Ana Başlık</text>
+                <path d="M168 80 L258 34" class="wire-active wire-pulse" fill="none"/>
+                <path d="M168 95 L258 95" class="wire-active wire-pulse" fill="none"/>
+                <path d="M168 110 L258 156" class="wire-active wire-pulse" fill="none"/>
+                ${kw.slice(0, 3).map((k, i) => {
+                  const y = [14, 75, 136][i];
+                  const fills = ["#fef3c7", "#d1fae5", "#e0e7ff"];
+                  const strokes = ["#f59e0b", "#10b981", "#6366f1"];
+                  const tcols = ["#92400e", "#065f46", "#3730a3"];
+                  return `<rect x="258" y="${y}" width="165" height="40" rx="10" fill="${fills[i]}" stroke="${strokes[i]}" stroke-width="2"/>
+                          <text x="340" y="${y+24}" text-anchor="middle" fill="${tcols[i]}" font-size="12" font-weight="800">${escapeHtml(k)}</text>`;
+                }).join("")}
+                <g transform="translate(490,95)">
+                  <circle r="38" fill="none" stroke="#cbd5e1" stroke-dasharray="5 4" stroke-width="2"/>
+                  <g class="spin-orbit"><circle cx="38" cy="0" r="6" fill="#0284c7"/></g>
+                  <circle r="16" fill="#0f172a"/>
+                  <text y="4" text-anchor="middle" fill="#fff" font-size="9" font-weight="800">ÖZET</text>
+                </g>
+              </svg>
+              ${formulas.length ? `<div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs flex flex-wrap gap-2 items-center"><span class="font-extrabold text-slate-600">Formül / İfade:</span><span class="formula-pill">${escapeHtml(formulas[0].slice(0, 64))}</span></div>` : ""}
+            </div>`;
+        } else if (mode === 1) {
+          // Animated Horizontal Pipeline
+          return `
+            <div class="space-y-2">
+              <div class="text-xs font-extrabold text-slate-600 uppercase">Adım Adım Süreç Akışı</div>
+              <svg viewBox="0 0 560 155" class="w-full">
+                ${kw.slice(0, 4).map((k, i) => {
+                  const x = 14 + i * 136;
+                  const fills = ["#e0f2fe", "#d1fae5", "#fef3c7", "#ede9fe"];
+                  const strokes = ["#0284c7", "#10b981", "#d97706", "#7c3aed"];
+                  return `${i > 0 ? `<line x1="${x-22}" y1="78" x2="${x}" y2="78" class="wire-active wire-pulse"/>` : ""}
+                    <rect x="${x}" y="44" width="114" height="68" rx="12" fill="${fills[i]}" stroke="${strokes[i]}" stroke-width="2"/>
+                    <text x="${x+57}" y="68" text-anchor="middle" font-size="9.5" font-weight="700" fill="#475569">Adım ${i+1}</text>
+                    <text x="${x+57}" y="89" text-anchor="middle" font-size="11.5" font-weight="800" fill="#0f172a">${escapeHtml(k.slice(0, 14))}</text>`;
+                }).join("")}
+                <text x="280" y="138" text-anchor="middle" font-size="10.5" font-weight="700" fill="#059669">${safeTitle}</text>
+              </svg>
+            </div>`;
+        } else {
+          // Rotating Core Wheel + Callouts
+          return `
+            <div class="space-y-2">
+              <div class="text-xs font-extrabold text-slate-600 uppercase">Kavram Çekirdeği &amp; Odak Noktaları</div>
+              <svg viewBox="0 0 540 185" class="w-full">
+                <g transform="translate(150,92)">
+                  <g class="spin-slow">
+                    <rect x="-44" y="-44" width="88" height="88" rx="18" fill="#e0f2fe" stroke="#0284c7" stroke-width="2.5"/>
+                  </g>
+                  <circle r="28" fill="#0284c7"/>
+                  <text y="4" text-anchor="middle" fill="#fff" font-size="10" font-weight="800">ODAĞIN</text>
+                </g>
+                ${kw.slice(0, 3).map((k, i) => {
+                  const y = [28, 78, 128][i];
+                  return `<line x1="205" y1="92" x2="265" y2="${y+16}" stroke="#10b981" stroke-width="2.5" stroke-dasharray="6 4"/>
+                    <rect x="265" y="${y}" width="250" height="34" rx="9" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
+                    <circle cx="284" cy="${y+17}" r="6" fill="#10b981"/>
+                    <text x="298" y="${y+21}" font-size="12" font-weight="800" fill="#0f172a">${escapeHtml(k)}</text>`;
+                }).join("")}
+              </svg>
+            </div>`;
+        }
+      }
+
+      // ==================== COURSE BUILDER ====================
+      function parseIntoCourse(fullText, courseName, modPref, quizTarget) {
+        const clean = normalizeText(fullText);
+        if (!clean || clean.length < 40) {
+          throw new Error("İçerik çok kısa. Daha fazla ders notu veya PDF ekleyin.");
+        }
+
+        const lines = clean.split("\n").map(l => l.trim()).filter(l => l && !/^\d{1,4}$/.test(l) && !/^(sayfa|page)\s*\d+$/i.test(l));
+        let rawSections = [];
+        let cur = null;
+
+        for (const line of lines) {
+          if (isHeadingLine(line)) {
+            if (cur && cur.lines.length) rawSections.push(cur);
+            cur = { title: cleanHeading(line), lines: [] };
+          } else {
+            if (!cur) cur = { title: "Giriş ve Temel Kavramlar", lines: [] };
+            cur.lines.push(line);
+          }
+        }
+        if (cur && cur.lines.length) rawSections.push(cur);
+
+        // If heading detection produced 1 giant block or too many tiny ones, rebalance
+        const targetMods = modPref === "auto"
+          ? Math.max(2, Math.min(8, rawSections.length >= 2 ? rawSections.length : Math.ceil(lines.length / 18)))
+          : +modPref;
+
+        if (rawSections.length <= 1 || (modPref !== "auto" && rawSections.length < targetMods)) {
+          const buckets = chunkArray(lines, targetMods);
+          rawSections = buckets.map((b, i) => ({
+            title: `Bölüm ${i + 1}: ${(topKeywords(b.join(" "), 2).join(" & ") || "Konu Özeti").replace(/^./, c => c.toLocaleUpperCase("tr-TR"))}`,
+            lines: b
+          }));
+        } else if (rawSections.length > targetMods && modPref !== "auto") {
+          const grouped = chunkArray(rawSections, targetMods);
+          rawSections = grouped.map((g, i) => ({
+            title: g[0].title,
+            lines: g.flatMap(x => x.lines)
+          }));
+        }
+
+        const allDefs = [];
+        const allFormulas = [];
+
+        if (rawSections.length > 10) {
+          const grouped10 = chunkArray(rawSections, 10);
+          rawSections = grouped10.map((g) => ({
+            title: g.length > 1 ? `${g[0].title} (+${g.length - 1} alt konu)` : g[0].title,
+            lines: g.flatMap(x => x.lines)
+          }));
+        }
+        const totalModCount = rawSections.length + 1;
+        const modules = rawSections.map((sec, mi) => {
+          const secText = sec.lines.join("\n");
+          const defs = extractDefinitions(secText);
+          defs.forEach(d => allDefs.push({ ...d, mod: mi + 1 }));
+          const formulas = sec.lines.filter(isFormulaLine).slice(0, 8);
+          formulas.forEach(f => allFormulas.push(f));
+          const kws = topKeywords(secText, 8);
+
+          // Split section lines into 1–4 steps (4+ lines -> multi-step)
+          const stepCount = Math.max(1, Math.min(4, Math.ceil(sec.lines.length / 4)));
+          const stepBuckets = chunkArray(sec.lines, stepCount);
+          const steps = stepBuckets.map((sl, si) => {
+            const stText = sl.join("\n");
+            const stKws = topKeywords(stText, 4);
+            const bullets = summarizeSentences(stText, 5);
+            const stForms = sl.filter(isFormulaLine).slice(0, 2);
+            return {
+              label: (stKws[0] || `Adım ${si + 1}`).slice(0, 14),
+              title: `${sec.title.slice(0, 48)}${stepCount > 1 ? ` (${si + 1})` : ""}`,
+              bullets,
+              formulas: stForms,
+              keywords: stKws.length ? stKws : kws,
+              svgIndex: mi * 3 + si
+            };
+          });
+
+          return {
+            id: `m${mi + 1}`,
+            pill: `${mi + 1}. ${(sec.title.replace(/^(Bölüm|Hafta|Ünite)\s*\d+\s*[:.-]?\s*/i, "")).slice(0, 16)}`,
+            badge: `Modül ${mi + 1} / ${totalModCount}`,
+            title: sec.title,
+            labTitle: "Kavram Kartları (Flashcard) & Bölüm İçi Arama",
+            labHint: "Karta tıklayıp tanımı çevir; önemli kavramları hızlıca tekrar et",
+            keywords: kws,
+            formulas,
+            defs: defs.length ? defs.slice(0, 8) : kws.slice(0, 4).map(k => ({
+              term: k,
+              desc: (summarizeSentences(secText, 4).find(s => s.toLocaleLowerCase("tr-TR").includes(k)) || summarizeSentences(secText, 1)[0] || sec.title)
+            })),
+            steps
+          };
+        });
+
+        // Build Quiz (target 8/12/16 questions)
+        const quiz = buildQuizFromContent(allDefs, modules, quizTarget);
+
+        // Final Quiz Module
+        modules.push({
+          id: "mQuiz",
+          pill: "Final Testi",
+          badge: `Değerlendirme • ${quiz.length} Soru`,
+          title: "Otomatik Oluşturulan Etkileşimli Final Testi",
+          labTitle: `${quiz.length} Soruluk Anında Açıklamalı Sınav`,
+          labHint: "Doğru şıkkı seç; skor ve kaynak gerekçesi anında gösterilir",
+          keywords: ["quiz", "tekrar", "değerlendirme", "skor"],
+          formulas: [],
+          defs: [],
+          isQuiz: true,
+          steps: [
+            {
+              label: "Sınav Özeti",
+              title: "Yüklenen Kaynaktan Çıkarılan Çalışma Planı",
+              bullets: [
+                `Toplam ${modules.length} öğrenme modülü ve ${modules.reduce((a, m) => a + m.steps.length, 0)} anlatım adımı oluşturuldu.`,
+                `${allDefs.length} temel tanım / kavram ve ${allFormulas.length} formül veya sayısal ifade tespit edildi.`,
+                `Aşağıdaki ${quiz.length} soruluk testte her cevaptan sonra şık kilitlenir ve kaynak açıklaması gösterilir.`,
+                "Sağ üstteki HTML İndir butonuyla bu dersi tek dosyalı çevrimdışı bir uygulama olarak kaydedebilirsin."
+              ],
+              formulas: [],
+              keywords: ["özet", "formül", "kavram", "test"],
+              svgIndex: 1
+            }
+          ]
+        });
+
+        const derivedTitle = courseName.trim() || (modules[0]?.title.replace(/^(Bölüm|Hafta|Ünite)\s*\d+\s*[:.-]?\s*/i, "").slice(0, 42)) || "Ders Çalışma Stüdyosu";
+
+        return {
+          title: derivedTitle,
+          badge: makeBadge(derivedTitle),
+          sub: `${modules.length} modül • ${allDefs.length} kavram • ${allFormulas.length} formül • ${quiz.length} soruluk quiz`,
+          modules,
+          quiz,
+          stats: {
+            modules: modules.length,
+            steps: modules.reduce((a, m) => a + m.steps.length, 0),
+            defs: allDefs.length,
+            formulas: allFormulas.length,
+            words: clean.split(/\s+/).length
+          }
+        };
+      }
+
+      function buildQuizFromContent(allDefs, modules, targetCount) {
+        const quiz = [];
+        const poolTerms = allDefs.map(d => d.term);
+        const usedQ = new Set();
+
+        const pickDistractors = (correct, allPool) => {
+          const out = new Set();
+          const candidates = allPool.filter(x => x.toLowerCase() !== correct.toLowerCase());
+          while (out.size < 3 && candidates.length > 0) {
+            const idx = Math.floor(Math.random() * candidates.length);
+            out.add(candidates.splice(idx, 1)[0]);
+          }
+          const fallbacks = ["Bu kavram kaynakta tanımlanmamıştır", "Tam tersi işlem", "Bağımsız sabit değer"];
+          let fi = 0;
+          while (out.size < 3) out.add(fallbacks[fi++ % fallbacks.length]);
+          return [...out];
+        };
+
+        // 1) Definition-based MCQs
+        for (const d of allDefs) {
+          if (quiz.length >= targetCount) break;
+          if (usedQ.has(d.term.toLowerCase())) continue;
+          usedQ.add(d.term.toLowerCase());
+          const cleanedDesc = d.desc.replace(new RegExp(d.term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi"), "_____");
+          const distractors = pickDistractors(d.term, poolTerms);
+          const opts = [d.term, ...distractors].sort(() => Math.random() - 0.5);
+          quiz.push({
+            q: `Aşağıdaki tanım hangi kavrama aittir? "${cleanedDesc.slice(0, 180)}"`,
+            opts,
+            a: opts.indexOf(d.term),
+            why: `Kaynakta (Modül ${d.mod}): ${d.term} — ${d.desc.slice(0, 170)}`
+          });
+        }
+
+        // 2) Fill remaining quota using keyword cloze from module summaries
+        if (quiz.length < targetCount) {
+          const allKw = [...new Set(modules.flatMap(m => m.keywords))];
+          for (const m of modules) {
+            if (quiz.length >= targetCount) break;
+            for (const st of m.steps) {
+              if (quiz.length >= targetCount) break;
+              for (const b of st.bullets) {
+                if (quiz.length >= targetCount) break;
+                const hit = m.keywords.find(k => b.toLocaleLowerCase("tr-TR").includes(k) && !usedQ.has(k));
+                if (!hit) continue;
+                usedQ.add(hit);
+                const blank = b.replace(new RegExp(hit.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i"), "_____");
+                const distractors = pickDistractors(hit, allKw);
+                const opts = [hit, ...distractors].sort(() => Math.random() - 0.5);
+                quiz.push({
+                  q: `Boşluğu doldur (${m.title.slice(0, 28)}): "${blank.slice(0, 175)}"`,
+                  opts,
+                  a: opts.indexOf(hit),
+                  why: `Doğru kavram: "${hit}". İlgili özet cümlesi: ${b.slice(0, 160)}`
+                });
+              }
+            }
+          }
+        }
+
+        return quiz.map((item, i) => ({ ...item, q: `${i + 1}. ${item.q}` }));
+      }
+
+      // ==================== FILE EXTRACTION ====================
+      async function extractFromFiles(files) {
+        const chunks = [];
+        for (let i = 0; i < files.length; i++) {
+          const f = files[i];
+          setStatus(`Okunuyor (${i + 1}/${files.length}): ${f.name}`, Math.round(((i + 0.1) / files.length) * 80));
+          if (/\.pdf$/i.test(f.name)) {
+            if (!window.pdfjsLib) throw new Error("PDF okuyucu (PDF.js) yüklenemedi; internet bağlantını kontrol et veya metin yapıştır.");
+            const buf = await f.arrayBuffer();
+            const pdf = await pdfjsLib.getDocument({ data: buf }).promise;
+            const pageTexts = [];
+            for (let p = 1; p <= pdf.numPages; p++) {
+              const page = await pdf.getPage(p);
+              const tc = await page.getTextContent();
+              const lineText = tc.items.map(it => it.str + (it.hasEOL ? "\n" : " ")).join("");
+              pageTexts.push(lineText);
+              setStatus(`PDF okunuyor: ${f.name} (s. ${p}/${pdf.numPages})`, Math.round(((i + p / pdf.numPages) / files.length) * 80));
+            }
+            chunks.push(`# ${f.name.replace(/\.pdf$/i, "")}\n` + pageTexts.join("\n\n"));
+          } else {
+            const text = await f.text();
+            chunks.push(`# ${f.name.replace(/\.[^.]+$/, "")}\n` + text);
+          }
+        }
+        return chunks.join("\n\n");
+      }
+
+      // ==================== RENDERING ====================
+      function stopAuto() {
+        if (autoTimer) { clearInterval(autoTimer); autoTimer = null; }
+        el("autoPlayBtn").textContent = "▶ Oynat";
+      }
+
+      function renderFileList() {
+        el("fileList").innerHTML = uploadedFiles.map((f, i) => `
+          <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-sky-100 text-sky-900 font-bold">
+            📎 ${escapeHtml(f.name)}
+            <button type="button" data-rm="${i}" class="text-rose-600 hover:text-rose-800 font-extrabold">×</button>
+          </span>
+        `).join("");
+        el("fileList").querySelectorAll("button").forEach(b => {
+          b.onclick = (e) => {
+            e.stopPropagation();
+            uploadedFiles.splice(+b.dataset.rm, 1);
+            renderFileList();
+          };
+        });
+      }
+
+      function renderStudio() {
+        if (!COURSE) return;
+        el("uploadView").classList.add("hidden");
+        el("studioView").classList.remove("hidden");
+        el("topicBar").classList.remove("hidden");
+        el("showUploadBtn").classList.remove("hidden");
+        el("exportHtmlBtn").classList.remove("hidden");
+
+        el("hdrBadge").textContent = COURSE.badge;
+        el("hdrTitle").textContent = COURSE.title;
+        el("hdrSub").textContent = COURSE.sub;
+
+        el("statsBar").innerHTML = `
+          <div class="card p-3"><div class="text-slate-500">Modül / Adım</div><div class="text-base font-extrabold text-sky-700">${COURSE.stats.modules} / ${COURSE.stats.steps}</div></div>
+          <div class="card p-3"><div class="text-slate-500">Ayıklanan Kavram</div><div class="text-base font-extrabold text-emerald-700">${COURSE.stats.defs}</div></div>
+          <div class="card p-3"><div class="text-slate-500">Formül / Sayısal</div><div class="text-base font-extrabold text-amber-700">${COURSE.stats.formulas}</div></div>
+          <div class="card p-3"><div class="text-slate-500">Quiz Sorusu</div><div class="text-base font-extrabold text-indigo-700">${COURSE.quiz.length}</div></div>
+        `;
+
+        renderTopicBar();
+        renderStep();
+        renderLab();
+      }
+
+      function renderTopicBar() {
+        el("topicBar").innerHTML = COURSE.modules.map((m, i) => `
+          <button type="button" data-mod="${i}" class="topic-btn shrink-0 px-3 py-1.5 rounded-full text-xs font-bold border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 transition ${i === modIdx ? "active" : ""}">
+            ${escapeHtml(m.pill)}
+          </button>
+        `).join("");
+        el("topicBar").querySelectorAll("button").forEach(b => {
+          b.onclick = () => { stopAuto(); modIdx = +b.dataset.mod; stepIdx = 0; renderTopicBar(); renderStep(); renderLab(); };
+        });
+      }
+
+      function renderStep() {
+        const m = COURSE.modules[modIdx];
+        const s = m.steps[stepIdx];
+        el("modBadge").textContent = m.badge;
+        el("modTitle").textContent = m.title;
+        el("labTitle").textContent = m.labTitle;
+        el("labHint").textContent = m.labHint;
+
+        el("stepPills").innerHTML = m.steps.map((st, i) => `
+          <button type="button" data-step="${i}" class="px-2.5 py-1 rounded-full text-[11px] font-bold border ${i === stepIdx ? "bg-sky-600 text-white border-sky-600" : "bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100"}">
+            ${i + 1}. ${escapeHtml(st.label)}
+          </button>
+        `).join("");
+        el("stepPills").querySelectorAll("button").forEach(b => {
+          b.onclick = () => { stopAuto(); stepIdx = +b.dataset.step; renderStep(); };
+        });
+
+        el("stepTextCard").innerHTML = `
+          <div class="text-[11px] font-extrabold uppercase tracking-wider text-sky-600">Adım ${stepIdx + 1} / ${m.steps.length}</div>
+          <h3 class="text-base font-extrabold text-slate-900">${escapeHtml(s.title)}</h3>
+          ${s.formulas.length ? `<div class="flex flex-wrap gap-1.5">${s.formulas.map(f => `<span class="formula-pill">${escapeHtml(f)}</span>`).join("")}</div>` : ""}
+          <ul class="text-xs sm:text-[13px] text-slate-700 space-y-1.5 list-disc pl-4">
+            ${s.bullets.map(b => `<li>${escapeHtml(b)}</li>`).join("")}
+          </ul>
+        `;
+        el("stepVisualCard").innerHTML = buildDynamicSvg(m.title, s.keywords, s.formulas, s.svgIndex);
+
+        el("prevStepBtn").disabled = (modIdx === 0 && stepIdx === 0);
+        el("nextStepBtn").textContent = stepIdx === m.steps.length - 1 ? "Sonraki Modül →" : "Sonraki Adım →";
+      }
+
+      function renderLab() {
+        const m = COURSE.modules[modIdx];
+        const box = el("labBody");
+
+        if (m.isQuiz) {
+          const QUIZ = COURSE.quiz;
+          if (!QUIZ.length) {
+            box.innerHTML = `<div class="p-4 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">Quiz üretmek için yeterli tanım veya anahtar cümle bulunamadı. Daha kapsamlı bir ders notu ekleyin.</div>`;
+            return;
+          }
+          box.innerHTML = `<div class="flex items-center justify-between text-xs mb-3"><span class="font-extrabold">Skor: <span id="qScore" class="text-emerald-700">0</span> / ${QUIZ.length}</span><button id="qReset" type="button" class="px-2.5 py-1 rounded border bg-white hover:bg-slate-50 font-bold">Sıfırla</button></div><div id="qList" class="grid md:grid-cols-2 gap-3"></div>`;
+          const answered = new Map();
+          const drawQuiz = () => {
+            el("qList").innerHTML = QUIZ.map((item, qi) => `
+              <div class="p-3 rounded-xl border bg-slate-50 space-y-2 text-xs">
+                <div class="font-extrabold text-slate-900">${escapeHtml(item.q)}</div>
+                <div class="grid grid-cols-2 gap-1.5">
+                  ${item.opts.map((o, oi) => {
+                    const pick = answered.get(qi);
+                    let cls = "bg-white border-slate-300 text-slate-700 hover:bg-slate-100";
+                    if (pick !== undefined) {
+                      if (oi === item.a) cls = "bg-emerald-600 text-white border-emerald-600";
+                      else if (oi === pick) cls = "bg-rose-600 text-white border-rose-600";
+                    }
+                    return `<button type="button" ${pick !== undefined ? "disabled" : ""} data-qi="${qi}" data-oi="${oi}" class="q-opt px-2 py-1.5 rounded-lg border font-bold text-left ${cls} ${pick !== undefined ? "cursor-default" : ""}">${escapeHtml(o)}</button>`;
+                  }).join("")}
+                </div>
+                ${answered.has(qi) ? `<div class="text-[11px] p-2 rounded bg-white border border-slate-200">${answered.get(qi) === item.a ? "✅ Doğru! " : "❌ Yanlış. "}${escapeHtml(item.why)}</div>` : ""}
+              </div>
+            `).join("");
+            let sc = 0; answered.forEach((v, k) => { if (v === QUIZ[k].a) sc++; });
+            el("qScore").textContent = sc;
+            el("qList").querySelectorAll(".q-opt").forEach(btn => {
+              btn.onclick = () => {
+                const qi = +btn.dataset.qi;
+                if (answered.has(qi)) return;
+                answered.set(qi, +btn.dataset.oi);
+                drawQuiz();
+              };
+            });
+          };
+          el("qReset").onclick = () => { answered.clear(); drawQuiz(); };
+          drawQuiz();
+          return;
+        }
+
+        // Flashcards + Formulas + Search Filter inside module
+        box.innerHTML = `
+          <div class="space-y-3 text-xs">
+            ${m.formulas && m.formulas.length ? `<div class="p-3 rounded-xl bg-slate-900 text-sky-200 space-y-1.5"><div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Bu Bölümde Tespit Edilen Formül / Sayısal İfadeler (${m.formulas.length})</div><div class="flex flex-wrap gap-1.5">${m.formulas.map(f => `<span class="px-2 py-1 rounded bg-slate-800 border border-slate-700 font-mono text-[11px] font-bold">${escapeHtml(f)}</span>`).join("")}</div></div>` : ""}
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex flex-wrap gap-1.5">
+                ${m.keywords.slice(0, 6).map(k => `<span class="px-2.5 py-1 rounded-full bg-slate-100 border border-slate-200 font-bold text-slate-700">#${escapeHtml(k)}</span>`).join("")}
+              </div>
+              <input id="cardSearch" type="text" placeholder="Kavram ara..." class="px-3 py-1.5 border border-slate-300 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-sky-500"/>
+            </div>
+            <div id="flashGrid" class="grid sm:grid-cols-2 lg:grid-cols-3 gap-3"></div>
+          </div>`;
+
+        const flipped = new Set();
+        const drawCards = () => {
+          const q = (el("cardSearch").value || "").trim().toLocaleLowerCase("tr-TR");
+          const list = m.defs.filter(d => !q || d.term.toLocaleLowerCase("tr-TR").includes(q) || d.desc.toLocaleLowerCase("tr-TR").includes(q));
+          if (!list.length) {
+            el("flashGrid").innerHTML = `<div class="col-span-full p-3 rounded-xl bg-slate-50 border text-slate-500">Aramaya uyan kavram kartı yok.</div>`;
+            return;
+          }
+          el("flashGrid").innerHTML = list.map((d, i) => {
+            const isBack = flipped.has(d.term);
+            return `<button type="button" data-term="${escapeHtml(d.term)}" class="fc-btn text-left p-4 rounded-xl border transition min-h-[104px] flex flex-col justify-between ${isBack ? "bg-emerald-50 border-emerald-300 text-emerald-950" : "bg-sky-50 border-sky-200 text-sky-950 hover:bg-sky-100"}">
+              <span class="text-[10px] font-extrabold uppercase tracking-wider opacity-70">${isBack ? "Tanım / Bağlam" : "Kavram • Çevirmek için tıkla"}</span>
+              <span class="${isBack ? "text-xs font-medium" : "text-sm font-extrabold"} mt-1">${escapeHtml(isBack ? d.desc : d.term)}</span>
+            </button>`;
+          }).join("");
+          el("flashGrid").querySelectorAll(".fc-btn").forEach(b => {
+            b.onclick = () => {
+              const t = b.dataset.term;
+              if (flipped.has(t)) flipped.delete(t); else flipped.add(t);
+              drawCards();
+            };
+          });
+        };
+        el("cardSearch").oninput = drawCards;
+        drawCards();
+      }
+
+      // ==================== EXPORT STANDALONE HTML ====================
+      function exportStandaloneHtml() {
+        if (!COURSE) return;
+        const payload = JSON.stringify(COURSE).replace(/<\/script/gi, "<\\/script");
+        const safeName = COURSE.title.toLocaleLowerCase("tr-TR").replace(/[^a-zçğıöşü0-9]+/g, "_").replace(/^_+|_+$/g, "") || "ders_studyosu";
+        const outHtml = `<!DOCTYPE html>
+<html lang="tr"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+<title>${escapeHtml(COURSE.title)} — Animasyonlu Stüdyo</title>
+<script src="https://cdn.tailwindcss.com/3.4.17"><\/script>
+<style>
+body{background:#f8fafc;color:#0f172a;font-family:Inter,ui-sans-serif,system-ui,sans-serif}
+.card{background:#fff;border:1px solid #e2e8f0;border-radius:16px;box-shadow:0 4px 16px rgba(15,23,42,.04)}
+.topic-btn.active{background:#0284c7;color:#fff;border-color:#0284c7;box-shadow:0 6px 14px rgba(2,132,199,.25)}
+.wire-active{stroke:#10b981;stroke-width:3.5;filter:drop-shadow(0 0 5px rgba(16,185,129,.55))}
+.wire-pulse{stroke-dasharray:10 8;animation:flow .9s linear infinite}
+@keyframes flow{to{stroke-dashoffset:-18}}@keyframes spin{to{transform:rotate(360deg)}}
+.spin-slow{animation:spin 6s linear infinite;transform-box:fill-box;transform-origin:center}
+.spin-orbit{animation:spin 5s linear infinite;transform-origin:0 0}
+.formula-pill{display:inline-block;font-family:ui-monospace,monospace;background:#0f172a;color:#7dd3fc;padding:6px 11px;border-radius:10px;font-size:12px;font-weight:700;word-break:break-word}
+#drawCanvas{position:fixed;inset:0;z-index:40;pointer-events:none}#drawCanvas.drawing{pointer-events:auto;cursor:crosshair}
+</style></head>
+<body class="min-h-screen pb-20"><canvas id="drawCanvas"></canvas>
+<header class="sticky top-0 z-50 bg-white/95 backdrop-blur border-b border-slate-200">
+<div class="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+<div class="flex items-center gap-3"><div class="w-10 h-10 rounded-xl bg-sky-600 text-white flex items-center justify-center font-extrabold text-sm">${escapeHtml(COURSE.badge)}</div>
+<div><h1 class="text-base font-extrabold">${escapeHtml(COURSE.title)}</h1><p class="text-[11px] text-slate-500">${escapeHtml(COURSE.sub)}</p></div></div>
+<div class="flex flex-wrap items-center gap-2">
+<button id="toggleDrawBtn" type="button" class="px-3 py-1.5 rounded-lg text-xs font-bold border border-amber-300 bg-amber-50 text-amber-800">✏️ Çizim Aç</button>
+<div id="drawToolbar" class="hidden flex items-center gap-1.5 bg-slate-100 px-2 py-1 rounded-lg border border-slate-200">
+<button data-tool="pen" type="button" class="draw-tool px-2 py-1 rounded text-[11px] font-bold bg-sky-600 text-white">Kalem</button>
+<button data-tool="hl" type="button" class="draw-tool px-2 py-1 rounded text-[11px] font-bold bg-white text-slate-700">Fosforlu</button>
+<button data-tool="eraser" type="button" class="draw-tool px-2 py-1 rounded text-[11px] font-bold bg-white text-slate-700">Silgi</button>
+<input id="drawColor" type="color" value="#ef4444" class="w-6 h-6 rounded cursor-pointer border-0 bg-transparent"/>
+<input id="drawSize" type="range" min="2" max="16" value="4" class="w-14"/>
+<button id="drawUndoBtn" type="button" class="px-2 py-1 rounded text-[11px] font-bold bg-white text-slate-700">↩</button>
+<button id="drawClearBtn" type="button" class="px-2 py-1 rounded text-[11px] font-bold bg-rose-50 text-rose-700">Sil</button>
+</div></div></div>
+<div id="topicBar" class="max-w-7xl mx-auto px-4 pb-2 flex gap-1.5 overflow-x-auto"></div></header>
+<main class="max-w-7xl mx-auto px-4 pt-5 space-y-5">
+<section class="card p-4 space-y-3"><div class="flex flex-wrap items-center justify-between gap-2">
+<div><div id="modBadge" class="text-[11px] font-extrabold uppercase text-sky-600"></div><h2 id="modTitle" class="text-lg font-extrabold"></h2></div>
+<div class="flex gap-2">
+<button id="prevBtn" type="button" class="px-3 py-1.5 rounded-lg text-xs font-bold border bg-white hover:bg-slate-50">← Önceki</button>
+<button id="nextBtn" type="button" class="px-3.5 py-1.5 rounded-lg text-xs font-bold bg-sky-600 text-white hover:bg-sky-700">Sonraki →</button>
+<button id="autoBtn" type="button" class="px-3 py-1.5 rounded-lg text-xs font-bold border border-emerald-300 bg-emerald-50 text-emerald-800">▶ Oynat</button>
+</div></div><div id="stepPills" class="flex flex-wrap gap-1.5"></div></section>
+<section class="grid lg:grid-cols-12 gap-4"><div id="stepText" class="lg:col-span-5 card p-5 space-y-3"></div>
+<div id="stepVis" class="lg:col-span-7 card p-5 space-y-3"></div></section>
+<section class="card p-5 space-y-3"><h3 id="labTitle" class="text-base font-extrabold"></h3><div id="labBody"></div></section>
+</main>
+<script>
+const COURSE=${payload};let mi=0,si=0,autoT=null;const el=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+const stopA=()=>{if(autoT){clearInterval(autoT);autoT=null}el("autoBtn").textContent="▶ Oynat"};
+function makeSvg(title,kws,idx){
+const k=kws.slice(0,4);while(k.length<3)k.push("Kavram "+(k.length+1));const md=idx%3;
+if(md===0)return '<svg viewBox="0 0 560 185" class="w-full"><rect x="16" y="66" width="150" height="52" rx="12" fill="#0284c7"/><text x="91" y="96" text-anchor="middle" fill="#fff" font-size="11.5" font-weight="800">'+esc(title.slice(0,20))+'</text>'+k.slice(0,3).map((x,i)=>'<path d="M166 92 L254 '+(34+i*58)+'" class="wire-active wire-pulse" fill="none"/><rect x="254" y="'+(14+i*58)+'" width="175" height="40" rx="10" fill="'+["#fef3c7","#d1fae5","#e0e7ff"][i]+'" stroke="'+["#f59e0b","#10b981","#6366f1"][i]+'" stroke-width="2"/><text x="341" y="'+(38+i*58)+'" text-anchor="middle" font-size="12" font-weight="800" fill="#0f172a">'+esc(x)+'</text>').join("")+'<g transform="translate(492,92)"><circle r="36" fill="none" stroke="#cbd5e1" stroke-dasharray="5 4" stroke-width="2"/><g class="spin-orbit"><circle cx="36" cy="0" r="6" fill="#0284c7"/></g><circle r="16" fill="#0f172a"/><text y="4" text-anchor="middle" fill="#fff" font-size="9" font-weight="800">ÖZET</text></g></svg>';
+if(md===1)return '<svg viewBox="0 0 560 148" class="w-full">'+k.slice(0,4).map((x,i)=>{const xp=14+i*136;return (i>0?'<line x1="'+(xp-22)+'" y1="74" x2="'+xp+'" y2="74" class="wire-active wire-pulse"/>':'')+'<rect x="'+xp+'" y="42" width="114" height="64" rx="12" fill="'+["#e0f2fe","#d1fae5","#fef3c7","#ede9fe"][i]+'" stroke="'+["#0284c7","#10b981","#d97706","#7c3aed"][i]+'" stroke-width="2"/><text x="'+(xp+57)+'" y="65" text-anchor="middle" font-size="9.5" fill="#475569" font-weight="700">Adım '+(i+1)+'</text><text x="'+(xp+57)+'" y="86" text-anchor="middle" font-size="11.5" font-weight="800">'+esc(x.slice(0,14))+'</text>'}).join("")+'</svg>';
+return '<svg viewBox="0 0 540 175" class="w-full"><g transform="translate(145,88)"><g class="spin-slow"><rect x="-42" y="-42" width="84" height="84" rx="18" fill="#e0f2fe" stroke="#0284c7" stroke-width="2.5"/></g><circle r="26" fill="#0284c7"/><text y="4" text-anchor="middle" fill="#fff" font-size="9.5" font-weight="800">ODAĞIN</text></g>'+k.slice(0,3).map((x,i)=>{const yp=[24,72,120][i];return '<line x1="196" y1="88" x2="260" y2="'+(yp+16)+'" stroke="#10b981" stroke-width="2.5" stroke-dasharray="6 4"/><rect x="260" y="'+yp+'" width="250" height="32" rx="9" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/><text x="278" y="'+(yp+20)+'" font-size="12" font-weight="800">'+esc(x)+'</text>'}).join("")+'</svg>';}
+function draw(){const m=COURSE.modules[mi],s=m.steps[si];
+el("topicBar").innerHTML=COURSE.modules.map((x,i)=>'<button type="button" data-i="'+i+'" class="topic-btn shrink-0 px-3 py-1 rounded-full text-xs font-bold border '+(i===mi?'active':'bg-white')+'">'+esc(x.pill)+'</button>').join("");
+el("topicBar").querySelectorAll("button").forEach(b=>b.onclick=()=>{stopA();mi=+b.dataset.i;si=0;draw()});
+el("modBadge").textContent=m.badge;el("modTitle").textContent=m.title;el("labTitle").textContent=m.labTitle;
+el("stepPills").innerHTML=m.steps.map((x,i)=>'<button type="button" data-i="'+i+'" class="px-2.5 py-1 rounded-full text-[11px] font-bold border '+(i===si?'bg-sky-600 text-white':'bg-slate-50')+'">'+(i+1)+'. '+esc(x.label)+'</button>').join("");
+el("stepPills").querySelectorAll("button").forEach(b=>b.onclick=()=>{stopA();si=+b.dataset.i;draw()});
+el("stepText").innerHTML='<h3 class="font-extrabold">'+esc(s.title)+'</h3>'+(s.formulas||[]).map(f=>'<div class="formula-pill">'+esc(f)+'</div>').join("")+'<ul class="text-xs space-y-1.5 list-disc pl-4">'+s.bullets.map(b=>'<li>'+esc(b)+'</li>').join("")+'</ul>';
+el("stepVis").innerHTML=makeSvg(m.title,s.keywords||[],s.svgIndex||0);
+el("prevBtn").disabled=(mi===0&&si===0);
+if(m.isQuiz){const ans=new Map();const rQ=()=>{let sc=0;ans.forEach((v,k)=>{if(v===COURSE.quiz[k].a)sc++});
+el("labBody").innerHTML='<div class="flex items-center justify-between text-xs mb-2"><span class="font-extrabold">Skor: <span class="text-emerald-700">'+sc+'</span> / '+COURSE.quiz.length+'</span><button id="qR" type="button" class="px-2.5 py-1 rounded border bg-white font-bold">Sıfırla</button></div><div class="grid md:grid-cols-2 gap-3 text-xs">'+COURSE.quiz.map((q,qi)=>'<div class="p-3 rounded-xl border bg-slate-50 space-y-2"><div class="font-extrabold">'+esc(q.q)+'</div><div class="grid grid-cols-2 gap-1.5">'+q.opts.map((o,oi)=>{const p=ans.get(qi);let c="bg-white";if(p!==undefined){c=oi===q.a?"bg-emerald-600 text-white":oi===p?"bg-rose-600 text-white":"bg-white"}return '<button type="button" '+(p!==undefined?'disabled':'')+' data-q="'+qi+'" data-o="'+oi+'" class="qo p-1.5 rounded border font-bold text-left '+c+'">'+esc(o)+'</button>'}).join("")+'</div>'+(ans.has(qi)?'<div class="text-[11px] p-2 bg-white border rounded">'+esc(q.why)+'</div>':'')+'</div>').join("")+'</div>';
+el("qR").onclick=()=>{ans.clear();rQ()};
+el("labBody").querySelectorAll(".qo").forEach(b=>b.onclick=()=>{if(ans.has(+b.dataset.q))return;ans.set(+b.dataset.q,+b.dataset.o);rQ()})};rQ()}
+else{const fl=new Set();el("labBody").innerHTML=((m.formulas&&m.formulas.length)?'<div class="mb-2 p-2.5 rounded-xl bg-slate-900 text-sky-200 flex flex-wrap gap-1.5 text-[11px]">'+m.formulas.map(f=>'<span class="px-2 py-0.5 rounded bg-slate-800 font-mono font-bold">'+esc(f)+'</span>').join("")+'</div>':'')+'<input id="cs" type="text" placeholder="Kavram ara..." class="mb-2 px-3 py-1.5 border rounded-lg text-xs"/><div id="fg" class="grid sm:grid-cols-3 gap-2 text-xs"></div>';
+const rF=()=>{const q=(el("cs").value||"").toLocaleLowerCase("tr-TR");el("fg").innerHTML=m.defs.filter(d=>!q||d.term.toLocaleLowerCase("tr-TR").includes(q)||d.desc.toLocaleLowerCase("tr-TR").includes(q)).map(d=>'<button type="button" data-t="'+esc(d.term)+'" class="fb p-3 rounded-xl border text-left '+(fl.has(d.term)?'bg-emerald-50 border-emerald-300':'bg-sky-50 border-sky-200 font-extrabold')+'">'+esc(fl.has(d.term)?d.desc:d.term)+'</button>').join("");
+el("fg").querySelectorAll(".fb").forEach(b=>b.onclick=()=>{const t=b.dataset.t;fl.has(t)?fl.delete(t):fl.add(t);rF()})};el("cs").oninput=rF;rF()}}
+el("prevBtn").onclick=()=>{stopA();if(si>0){si--;draw()}else if(mi>0){mi--;si=COURSE.modules[mi].steps.length-1;draw()}};
+el("nextBtn").onclick=()=>{stopA();const m=COURSE.modules[mi];if(si<m.steps.length-1)si++;else{mi=(mi+1)%COURSE.modules.length;si=0}draw()};
+el("autoBtn").onclick=()=>{if(autoT){stopA();return}el("autoBtn").textContent="⏸ Durdur";autoT=setInterval(()=>{const m=COURSE.modules[mi];if(si<m.steps.length-1)si++;else{mi=(mi+1)%COURSE.modules.length;si=0}draw()},4000)};
+const cv=el("drawCanvas"),cx=cv.getContext("2d");let on=false,dn=false,tl="pen",stk=[],cur=null;
+const rd=()=>{cx.clearRect(0,0,cv.width,cv.height);for(const s of stk){cx.save();cx.lineCap="round";cx.lineJoin="round";cx.lineWidth=s.z;if(s.t==="eraser"){cx.globalCompositeOperation="destination-out";cx.strokeStyle="#000"}else if(s.t==="hl"){cx.globalAlpha=.3;cx.strokeStyle=s.c}else{cx.strokeStyle=s.c}cx.beginPath();if(s.p.length===1){cx.fillStyle=s.t==="eraser"?"#000":s.c;cx.arc(s.p[0].x,s.p[0].y,s.z/2,0,Math.PI*2);cx.fill()}else{s.p.forEach((p,i)=>i?cx.lineTo(p.x,p.y):cx.moveTo(p.x,p.y));cx.stroke()}cx.restore()}};
+const rz=()=>{cv.width=innerWidth;cv.height=innerHeight;rd()};addEventListener("resize",rz);rz();
+el("toggleDrawBtn").onclick=()=>{on=!on;cv.classList.toggle("drawing",on);el("drawToolbar").classList.toggle("hidden",!on);el("toggleDrawBtn").textContent=on?"✏️ Çizim Kapat":"✏️ Çizim Aç"};
+document.querySelectorAll(".draw-tool").forEach(b=>b.onclick=()=>{tl=b.dataset.tool;document.querySelectorAll(".draw-tool").forEach(x=>{x.classList.remove("bg-sky-600","text-white");x.classList.add("bg-white","text-slate-700")});b.classList.add("bg-sky-600","text-white");b.classList.remove("bg-white","text-slate-700")});
+el("drawUndoBtn").onclick=()=>{stk.pop();rd()};el("drawClearBtn").onclick=()=>{stk=[];rd()};
+cv.addEventListener("pointerdown",e=>{if(!on)return;dn=true;cur={t:tl,c:el("drawColor").value,z:+el("drawSize").value,p:[{x:e.clientX,y:e.clientY}]};stk.push(cur);rd()});
+cv.addEventListener("pointermove",e=>{if(!dn||!cur)return;cur.p.push({x:e.clientX,y:e.clientY});rd()});
+addEventListener("pointerup",()=>{dn=false;cur=null});draw();
+<\/script></body></html>`;
+        const blob = new Blob([outHtml], { type: "text/html;charset=utf-8" });
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = `${safeName}_animasyonlu.html`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+      }
+
+      // ==================== EVENTS ====================
+      const dropZone = el("dropZone");
+      dropZone.onclick = () => el("fileInput").click();
+      el("fileInput").onchange = (e) => {
+        uploadedFiles.push(...Array.from(e.target.files || []));
+        e.target.value = "";
+        renderFileList();
+        setStatus(`${uploadedFiles.length} dosya eklendi. Hazırsan "Stüdyoyu Oluştur"a bas.`);
+      };
+      ["dragenter", "dragover"].forEach(ev => dropZone.addEventListener(ev, e => { e.preventDefault(); dropZone.classList.add("dragover"); }));
+      ["dragleave", "drop"].forEach(ev => dropZone.addEventListener(ev, e => { e.preventDefault(); dropZone.classList.remove("dragover"); }));
+      dropZone.addEventListener("drop", e => {
+        const files = Array.from(e.dataTransfer.files || []).filter(f => /\.(pdf|txt|md|csv|json)$/i.test(f.name));
+        uploadedFiles.push(...files);
+        renderFileList();
+        setStatus(`${uploadedFiles.length} dosya eklendi.`);
+      });
+
+      el("loadDemoBtn").onclick = () => {
+        el("courseNameIn").value = "Veri Yapıları & Algoritmalar";
+        el("pasteInput").value = DEMO_TEXT;
+        setStatus("Örnek ders yüklendi! Şimdi \"Stüdyoyu Oluştur\"a basabilirsin.");
+      };
+
+      el("clearAllBtn").onclick = () => {
+        uploadedFiles = [];
+        el("pasteInput").value = "";
+        el("courseNameIn").value = "";
+        el("progressWrap").classList.add("hidden");
+        renderFileList();
+        setStatus("Temizlendi.");
+      };
+
+      el("buildBtn").onclick = async () => {
+        try {
+          el("buildBtn").disabled = true;
+          let combined = el("pasteInput").value.trim();
+          if (uploadedFiles.length) {
+            const fileText = await extractFromFiles(uploadedFiles);
+            combined = [fileText, combined].filter(Boolean).join("\n\n");
+          }
+          if (!combined) {
+            setStatus("Önce en az bir dosya yükle veya ders notu yapıştır.");
+            return;
+          }
+          setStatus("Modüller, kavram kartları ve quiz oluşturuluyor...", 92);
+          COURSE = parseIntoCourse(combined, el("courseNameIn").value, el("modCountIn").value, +el("quizCountIn").value);
+          modIdx = 0; stepIdx = 0;
+          try { localStorage.setItem("ods_last_course", JSON.stringify(COURSE)); } catch (_) {}
+          setStatus("Hazır!", 100);
+          renderStudio();
+        } catch (err) {
+          setStatus("Hata: " + (err.message || err));
+        } finally {
+          el("buildBtn").disabled = false;
+        }
+      };
+
+      el("showUploadBtn").onclick = () => {
+        stopAuto();
+        el("studioView").classList.add("hidden");
+        el("topicBar").classList.add("hidden");
+        el("showUploadBtn").classList.add("hidden");
+        el("exportHtmlBtn").classList.add("hidden");
+        el("uploadView").classList.remove("hidden");
+        el("hdrBadge").textContent = "DS";
+        el("hdrTitle").textContent = "Otomatik Ders Stüdyosu";
+        el("hdrSub").textContent = "PDF, TXT veya MD yükle → Tarayıcıda otomatik özet, animasyonlu SVG & quiz üret";
+      };
+
+      el("exportHtmlBtn").onclick = exportStandaloneHtml;
+
+      el("prevStepBtn").onclick = () => {
+        stopAuto();
+        if (stepIdx > 0) { stepIdx--; renderStep(); }
+        else if (modIdx > 0) { modIdx--; stepIdx = COURSE.modules[modIdx].steps.length - 1; renderTopicBar(); renderStep(); renderLab(); }
+      };
+      el("nextStepBtn").onclick = () => {
+        stopAuto();
+        const m = COURSE.modules[modIdx];
+        if (stepIdx < m.steps.length - 1) { stepIdx++; renderStep(); }
+        else { modIdx = (modIdx + 1) % COURSE.modules.length; stepIdx = 0; renderTopicBar(); renderStep(); renderLab(); }
+      };
+      el("autoPlayBtn").onclick = () => {
+        if (autoTimer) { stopAuto(); return; }
+        el("autoPlayBtn").textContent = "⏸ Durdur";
+        autoTimer = setInterval(() => {
+          const m = COURSE.modules[modIdx];
+          if (stepIdx < m.steps.length - 1) { stepIdx++; renderStep(); }
+          else { modIdx = (modIdx + 1) % COURSE.modules.length; stepIdx = 0; renderTopicBar(); renderStep(); renderLab(); }
+        }, 4000);
+      };
+
+      // ==================== DRAWING CANVAS ====================
+      const canvas = el("drawCanvas"), ctx = canvas.getContext("2d");
+      let drawingOn = false, isDown = false, tool = "pen", strokes = [], curStroke = null;
+      const resize = () => { canvas.width = window.innerWidth; canvas.height = window.innerHeight; redraw(); };
+      const redraw = () => {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        for (const s of strokes) {
+          ctx.save();
+          ctx.lineCap = "round"; ctx.lineJoin = "round"; ctx.lineWidth = s.size;
+          if (s.tool === "eraser") { ctx.globalCompositeOperation = "destination-out"; ctx.strokeStyle = "#000"; }
+          else if (s.tool === "hl") { ctx.globalAlpha = 0.3; ctx.strokeStyle = s.color; }
+          else { ctx.strokeStyle = s.color; }
+          ctx.beginPath();
+          if (s.pts.length === 1) {
+            ctx.fillStyle = s.tool === "eraser" ? "#000" : s.color;
+            ctx.arc(s.pts[0].x, s.pts[0].y, s.size / 2, 0, Math.PI * 2);
+            ctx.fill();
+          } else {
+            s.pts.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y));
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+      };
+      window.addEventListener("resize", resize); resize();
+      el("toggleDrawBtn").onclick = () => {
+        drawingOn = !drawingOn;
+        canvas.classList.toggle("drawing", drawingOn);
+        el("drawToolbar").classList.toggle("hidden", !drawingOn);
+        el("toggleDrawBtn").textContent = drawingOn ? "✏️ Çizim Kapat" : "✏️ Çizim Aç";
+      };
+      document.querySelectorAll(".draw-tool").forEach(b => {
+        b.onclick = () => {
+          tool = b.dataset.tool;
+          document.querySelectorAll(".draw-tool").forEach(x => { x.classList.remove("bg-sky-600", "text-white"); x.classList.add("bg-white", "text-slate-700"); });
+          b.classList.add("bg-sky-600", "text-white"); b.classList.remove("bg-white", "text-slate-700");
+        };
+      });
+      el("drawUndoBtn").onclick = () => { strokes.pop(); redraw(); };
+      el("drawClearBtn").onclick = () => { strokes = []; redraw(); };
+      canvas.addEventListener("pointerdown", e => {
+        if (!drawingOn) return;
+        isDown = true;
+        curStroke = { tool, color: el("drawColor").value, size: +el("drawSize").value, pts: [{ x: e.clientX, y: e.clientY }] };
+        strokes.push(curStroke);
+        redraw();
+      });
+      canvas.addEventListener("pointermove", e => {
+        if (!isDown || !curStroke) return;
+        curStroke.pts.push({ x: e.clientX, y: e.clientY });
+        redraw();
+      });
+      window.addEventListener("pointerup", () => { isDown = false; curStroke = null; });
+      try {
+        const saved = localStorage.getItem("ods_last_course");
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          if (parsed && Array.isArray(parsed.modules) && parsed.modules.length) {
+            COURSE = parsed;
+            const restoreBtn = document.createElement("button");
+            restoreBtn.type = "button";
+            restoreBtn.className = "px-4 py-2 rounded-xl text-xs font-extrabold border border-sky-300 bg-sky-50 text-sky-800 hover:bg-sky-100";
+            restoreBtn.textContent = "↩ Son Dersime Dön (" + parsed.title.slice(0, 22) + ")";
+            restoreBtn.onclick = () => { modIdx = 0; stepIdx = 0; renderStudio(); };
+            el("statusText").insertAdjacentElement("afterend", restoreBtn);
+          }
+        }
+      } catch (_) {}
+      // ==================== PWA INSTALL & SERVICE WORKER ====================
+      let deferredInstallPrompt = null;
+      const installBtn = el("installPwaBtn");
+      window.addEventListener("beforeinstallprompt", (e) => {
+        e.preventDefault();
+        deferredInstallPrompt = e;
+        if (installBtn) installBtn.classList.remove("hidden");
+      });
+      if (installBtn) {
+        installBtn.onclick = async () => {
+          if (!deferredInstallPrompt) return;
+          deferredInstallPrompt.prompt();
+          try { await deferredInstallPrompt.userChoice; } catch (_) {}
+          deferredInstallPrompt = null;
+          installBtn.classList.add("hidden");
+        };
+      }
+      window.addEventListener("appinstalled", () => {
+        deferredInstallPrompt = null;
+        if (installBtn) installBtn.classList.add("hidden");
+      });
+      window.addEventListener("load", () => {
+        try {
+          if ("serviceWorker" in navigator) {
+            navigator.serviceWorker.register("./service-worker.js").catch(() => {});
+          }
+        } catch (_) {}
+      });
+    })();
+  </script>
+</body>
+</html>
